@@ -351,7 +351,9 @@ impl LedMatrixApp {
                     )
                 };
 
-                ui.label(RichText::new("●").size(14.0).color(dot_color));
+                let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+                ui.painter()
+                    .circle_filled(dot_rect.center(), 4.5, dot_color);
                 ui.label(RichText::new(status_text).size(12.0).strong().color(TEXT_WHITE));
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -379,13 +381,13 @@ impl LedMatrixApp {
             );
             ui.add_space(6.0);
 
-            if full_width_button(ui, "⚡ Flash Test Left Panel", ACCENT_AMBER, Color32::BLACK, 32.0)
+            if full_width_button(ui, "Flash Test Left Panel", ACCENT_AMBER, Color32::BLACK, 32.0)
                 .clicked()
             {
                 self.engine.controller().flash_panel(PanelSide::Left);
             }
             ui.add_space(4.0);
-            if full_width_button(ui, "⚡ Flash Test Right Panel", ACCENT_CYAN, Color32::BLACK, 32.0)
+            if full_width_button(ui, "Flash Test Right Panel", ACCENT_CYAN, Color32::BLACK, 32.0)
                 .clicked()
             {
                 self.engine.controller().flash_panel(PanelSide::Right);
@@ -416,7 +418,7 @@ impl LedMatrixApp {
                 }
             } else if full_width_button(
                 ui,
-                "⇄ Swap Left/Right Panels",
+                "Swap Left/Right Panels",
                 ACCENT_PURPLE,
                 TEXT_WHITE,
                 30.0,
@@ -450,13 +452,13 @@ impl LedMatrixApp {
                     ACCENT_CYAN
                 };
                 ui.label(
-                    RichText::new(format!("🔊 {dev_name}"))
+                    RichText::new(dev_name)
                         .size(12.0)
                         .strong()
                         .color(dev_color),
                 );
                 ui.add_space(6.0);
-                if full_width_button(ui, "🔄 Rescan Audio Devices", BG_BTN_ALT, TEXT_WHITE, 30.0)
+                if full_width_button(ui, "Rescan Audio Devices", BG_BTN_ALT, TEXT_WHITE, 30.0)
                     .clicked()
                 {
                     self.engine.rescan_audio_devices();
@@ -512,7 +514,7 @@ impl LedMatrixApp {
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     ui.label(
-                        RichText::new("🛡 Sleep / Standby Auto-Recovery Active")
+                        RichText::new("Sleep / Standby Auto-Recovery Active")
                             .size(11.5)
                             .strong()
                             .color(ACCENT_GREEN),
@@ -819,7 +821,7 @@ impl LedMatrixApp {
                     self.shutdown_and_close(ctx);
                 }
                 ui.add_space(5.0);
-                if full_width_button(ui, "🗑 Reset Settings", BG_BTN_ALT, ACCENT_RED, 32.0)
+                if full_width_button(ui, "Reset Settings", BG_BTN_ALT, ACCENT_RED, 32.0)
                     .clicked()
                 {
                     self.show_reset_confirm = true;
