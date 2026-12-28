@@ -93,38 +93,49 @@ flowchart LR
 
 ---
 
-## 快速開始（下載或自行建置）
+## 快速開始（安裝、下載或自行建置）
 
-### 方式一：從 GitHub Actions 直接下載 Windows `.exe`
+### 方式一：使用 Windows 11 安裝檔（推薦）
 
-1. 前往本儲存庫的 **Actions** 分頁，點選最新的 **Build Windows Executable** 執行紀錄。
-2. 在頁面底部的 **Artifacts** 區塊下載 `framework-16-led-matrix-windows-x64`。
-3. 解壓縮後即可直接執行 `framework-16-led-matrix.exe`（可與 `matrix_config.json` 置於同一資料夾）。
+1. 前往本儲存庫的 **Releases** 或 **Actions** 分頁，下載 `Framework16LedMatrix-Setup-<version>-x64.exe`（Actions Artifact：`framework-16-led-matrix-installer-x64`）。
+2. 執行安裝檔並依精靈指示安裝：
+   - 支援「為所有使用者安裝（Program Files）」或「僅為目前使用者安裝」。
+   - 可勾選「開機時自動在系統匣啟動」（自動建立 `HKCU\...\Run` 項目並帶入 `--minimized`）。
+3. **完整移除（含自動關閉與 Registry 清理）**：
+   - 前往 Windows 11 **設定 → 應用程式 → 已安裝的應用程式**，點選 **Framework 16 LED Matrix Controller → 解除安裝**。
+   - 移除程式會先以 `--quit` 通知運作中（包含隱藏於系統匣）的程式**優雅關閉**（清空雙面板 LED、釋放 COM 埠、移除系統匣圖示；若無回應則自動強制結束），接著完整刪除安裝目錄、開始功能表與桌面捷徑、`%APPDATA%\Framework 16 LED Matrix Controller` 設定與快取，以及所有相關 Registry 項目（`Uninstall`、`Run`、`StartupApproved\Run`、`App Paths`、`MuiCache`）。
 
-### 方式二：在 Windows 上自行編譯
+### 方式二：在 Windows 11 上自行建置執行檔與安裝檔
 
-環境需求：[Rust Toolchain](https://rustup.rs/)（`x86_64-pc-windows-msvc`）
+環境需求：[Rust Toolchain](https://rustup.rs/)（`x86_64-pc-windows-msvc`）與 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`winget install JRSoftware.InnoSetup`）
 
 ```powershell
 # 執行單元測試
 cargo test
 
-# 編譯 Release 單一執行檔（無黑色終端機視窗）
+# 僅編譯 Release 單一執行檔（無黑色終端機視窗）
 cargo build --release
+
+# 一鍵編譯 Release 並打包成 Windows 11 安裝檔
+.\installer\build-installer.ps1
 ```
 
-執行檔輸出路徑：`target\release\framework-16-led-matrix.exe`
+- 執行檔輸出路徑：`target\release\framework-16-led-matrix.exe`
+- 安裝檔輸出路徑：`target\installer\Framework16LedMatrix-Setup-<version>-x64.exe`
 
 ### 命令列參數
 
 ```powershell
-# 正常啟動並顯示主視窗
+# 正常啟動並顯示主視窗（若已有執行個體在背景執行，會直接喚起該視窗）
 .\framework-16-led-matrix.exe
 
 # 啟動時直接縮小至系統匣常駐
 .\framework-16-led-matrix.exe --minimized
 # 或
 .\framework-16-led-matrix.exe --tray
+
+# 優雅關閉正在運作中的執行個體（清空 LED、關閉 COM 埠、移除系統匣圖示）
+.\framework-16-led-matrix.exe --quit
 
 # 除錯模式檢視詳細日誌
 $env:RUST_LOG="info"
@@ -143,7 +154,8 @@ cargo build --target x86_64-pc-windows-gnu --release
 
 ## 設定檔說明 (`matrix_config.json`)
 
-程式啟動時會優先讀取同目錄（或當前工作目錄）的 `matrix_config.json`，並在調整設定時自動儲存：
+- **Windows 安裝版**：自動儲存於 `%APPDATA%\Framework 16 LED Matrix Controller\matrix_config.json`（解除安裝時會一併完整清除）。
+- **可攜版／開發模式**：若當前工作目錄或 `.exe` 同目錄已存在可寫入的 `matrix_config.json`，則優先讀寫該檔案。
 
 ```json
 {
@@ -170,10 +182,12 @@ cargo build --target x86_64-pc-windows-gnu --release
 
 ## 設定 Windows 開機自動啟動
 
-1. 按下 `Win + R`，輸入 `shell:startup` 並按 Enter 開啟「啟動」資料夾。
-2. 為 `framework-16-led-matrix.exe` 建立捷徑並移入該資料夾。
-3. 對捷徑按右鍵 → **內容** → 在「目標」路徑後方加上 `--minimized`：
-   ```text
-   "C:\Path\To\framework-16-led-matrix.exe" --minimized
-   ```
-4. 下次開機時程式將自動於系統匣背景啟動，並在休眠／待機喚醒後自動恢復運作。
+- **使用安裝檔**：安裝時直接勾選「Start automatically minimized in the system tray when Windows starts」即可自動設定，移除程式時也會完整清除對應的 Registry 項目。
+- **可攜版手動設定**：
+  1. 按下 `Win + R`，輸入 `shell:startup` 並按 Enter 開啟「啟動」資料夾。
+  2. 為 `framework-16-led-matrix.exe` 建立捷徑並移入該資料夾。
+  3. 對捷徑按右鍵 → **內容** → 在「目標」路徑後方加上 `--minimized`：
+     ```text
+     "C:\Path\To\framework-16-led-matrix.exe" --minimized
+     ```
+  4. 下次開機時程式將自動於系統匣背景啟動，並在休眠／待機喚醒後自動恢復運作。

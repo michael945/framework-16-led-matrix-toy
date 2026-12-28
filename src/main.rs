@@ -5,6 +5,7 @@ mod config;
 mod controller;
 mod engine;
 mod gui;
+mod instance;
 mod power;
 mod protocol;
 mod sysmon;
@@ -14,15 +15,34 @@ use crate::config::{load_config_from, resolve_config_path};
 use crate::controller::LedMatrixController;
 use crate::engine::AnimationEngine;
 use crate::gui::LedMatrixApp;
+use crate::instance::{signal_shutdown_and_wait, InstanceGuard};
 use crate::power::PowerMonitor;
 use crate::tray::create_glowing_icon_rgba;
 use crossbeam_channel::unbounded;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 fn main() -> eframe::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     let args: Vec<String> = std::env::args().collect();
+
+    // Support graceful shutdown of a running instance (used by Windows installer/uninstaller)
+    if args.iter().any(|a| a == "--quit" || a == "--exit") {
+        if !signal_shutdown_and_wait(Duration::from_secs(5)) {
+            log::warn!("Timed out waiting for running instance to exit.");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
+    // Ensure only one instance controls the LED Matrix COM ports at a time;
+    // if already running, bring the existing window to the foreground and exit.
+    let Some(instance_guard) = InstanceGuard::acquire() else {
+        return Ok(());
+    };
+    let instance_guard = Arc::new(instance_guard);
+
     let start_minimized = args.iter().any(|a| a == "--minimized" || a == "--tray");
 
     // 1. Load configuration (compatible with matrix_config.json)
@@ -69,13 +89,23 @@ fn main() -> eframe::Result<()> {
     };
 
     let engine_for_app = Arc::clone(&engine);
+    let guard_for_app = Arc::clone(&instance_guard);
     let result = eframe::run_native(
         "Framework 16 LED Matrix Controller",
         native_options,
-        Box::new(move |cc| Ok(Box::new(LedMatrixApp::new(cc, engine_for_app, start_minimized)))),
+        Box::new(move |cc| {
+            Ok(Box::new(LedMatrixApp::new(
+                cc,
+                engine_for_app,
+                start_minimized,
+                &guard_for_app,
+            )))
+        }),
     );
 
-    // Ensure graceful cleanup even if eframe exits abnormally
+    // Ensure graceful cleanup (blank LEDs & close COM ports) BEFORE releasing the
+    // single-instance guard so `--quit` / uninstaller waits until cleanup finishes.
     engine.stop();
+    drop(instance_guard);
     result
 }

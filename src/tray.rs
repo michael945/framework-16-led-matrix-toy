@@ -248,7 +248,11 @@ mod win_tray {
         }
     }
 
-    fn request_show_window(main_hwnd: isize, bridge: &TrayUiBridge, ctx: &egui::Context) {
+    pub(crate) fn request_show_window(
+        main_hwnd: isize,
+        bridge: &TrayUiBridge,
+        ctx: &egui::Context,
+    ) {
         bridge.show_window.store(true, Ordering::SeqCst);
         if main_hwnd != 0 {
             unsafe {
@@ -266,7 +270,11 @@ mod win_tray {
         ctx.request_repaint();
     }
 
-    fn request_exit_app(main_hwnd: isize, bridge: &TrayUiBridge, ctx: &egui::Context) {
+    pub(crate) fn request_exit_app(
+        main_hwnd: isize,
+        bridge: &TrayUiBridge,
+        ctx: &egui::Context,
+    ) {
         bridge.exit_requested.store(true, Ordering::SeqCst);
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         if main_hwnd != 0 {
@@ -326,6 +334,8 @@ mod stub_tray {
     }
 }
 
+#[cfg(windows)]
+pub(crate) use win_tray::{request_exit_app, request_show_window};
 #[cfg(windows)]
 pub use win_tray::SystemTray;
 #[cfg(not(windows))]

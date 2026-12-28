@@ -141,13 +141,44 @@ impl Default for AppConfig {
     }
 }
 
-/// Resolve `matrix_config.json` path: prefer beside the executable, or fall back to cwd
-/// if a config file already exists there (useful during `cargo run`).
+fn is_existing_writable_file(path: &Path) -> bool {
+    path.is_file()
+        && fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .is_ok()
+}
+
+/// Resolve `matrix_config.json` path:
+/// 1. Existing writable `matrix_config.json` in cwd (dev `cargo run` / portable).
+/// 2. Existing writable `matrix_config.json` beside the executable (portable zip).
+/// 3. On Windows, `%APPDATA%\Framework 16 LED Matrix Controller\matrix_config.json`
+///    (works reliably when installed under read-only `Program Files` and is cleanly
+///    removed by the Windows uninstaller).
+/// 4. Fallback beside the executable or in cwd.
 pub fn resolve_config_path() -> PathBuf {
     if let Ok(cwd) = std::env::current_dir() {
         let cwd_cfg = cwd.join("matrix_config.json");
-        if cwd_cfg.exists() {
+        if is_existing_writable_file(&cwd_cfg) {
             return cwd_cfg;
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let exe_cfg = dir.join("matrix_config.json");
+            if is_existing_writable_file(&exe_cfg) {
+                return exe_cfg;
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            if !appdata.trim().is_empty() {
+                return PathBuf::from(appdata)
+                    .join("Framework 16 LED Matrix Controller")
+                    .join("matrix_config.json");
+            }
         }
     }
     if let Ok(exe) = std::env::current_exe() {
@@ -178,6 +209,14 @@ pub fn load_config_from(path: &Path) -> AppConfig {
 }
 
 pub fn save_config_to(path: &Path, config: &AppConfig) {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            if let Err(err) = fs::create_dir_all(parent) {
+                log::error!("Failed to create config directory {}: {err}", parent.display());
+                return;
+            }
+        }
+    }
     match serde_json::to_string_pretty(config) {
         Ok(json) => {
             if let Err(err) = fs::write(path, json) {
@@ -223,5 +262,23 @@ mod tests {
         assert!(cfg.left_flip_h);
         assert!(!cfg.right_flip_h);
         assert!(cfg.preview_paused);
+    }
+
+    #[test]
+    fn save_config_creates_missing_parent_directory() {
+        let base = std::env::temp_dir().join(format!(
+            "fw16_led_matrix_cfg_test_{}",
+            std::process::id()
+        ));
+        let nested = base.join("nested").join("matrix_config.json");
+        let _ = fs::remove_dir_all(&base);
+
+        let mut cfg = AppConfig::default();
+        cfg.brightness = 200;
+        save_config_to(&nested, &cfg);
+
+        let loaded = load_config_from(&nested);
+        assert_eq!(loaded.brightness, 200);
+        let _ = fs::remove_dir_all(&base);
     }
 }

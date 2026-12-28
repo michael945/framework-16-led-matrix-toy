@@ -1,6 +1,7 @@
 use crate::config::{MirrorType, OperationMode, PanelSide};
 use crate::controller::ControllerSnapshot;
 use crate::engine::{AnimationEngine, EngineSnapshot};
+use crate::instance::InstanceGuard;
 use crate::protocol::{Grid, MATRIX_HEIGHT, MATRIX_WIDTH};
 use crate::tray::{SystemTray, TrayUiBridge};
 use egui::{Color32, CornerRadius, Frame, Margin, Pos2, RichText, Sense, Stroke, StrokeKind, Vec2};
@@ -67,11 +68,13 @@ impl LedMatrixApp {
         cc: &eframe::CreationContext<'_>,
         engine: Arc<AnimationEngine>,
         start_minimized: bool,
+        instance_guard: &InstanceGuard,
     ) -> Self {
         apply_dark_theme(&cc.egui_ctx);
 
         let main_hwnd = extract_main_hwnd(cc);
         let bridge = TrayUiBridge::new();
+        instance_guard.start_listener(main_hwnd, Arc::clone(&bridge), cc.egui_ctx.clone());
         let tray = match SystemTray::new(
             Arc::clone(&engine),
             Arc::clone(&bridge),
