@@ -88,3 +88,54 @@ jobs:
           - \`$($installer.Name)\`：**Windows 11 標準安裝檔（推薦）**
           - \`framework-16-led-matrix.exe\`：Windows x64 MSVC 免安裝可攜版執行檔
           - \`matrix_config.json\`：預設設定檔（免安裝版可置於與 \`.exe\` 相同目錄）"
+
+      - name: Update Rolling Nightly Pre-release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "nightly"
+          $shortSha = "${{ github.sha }}".Substring(0, 7)
+          $installer = Get-ChildItem "target/installer/Framework16LedMatrix-Setup-*-x64.exe" | Select-Object -First 1
+          $notes = @'
+          ## Framework 16 LED Matrix Controller — Latest Build (`__SHA__`)
+
+          由 `main` 分支自動建置的滾動預覽版（任何人皆可免登入直接下載）。
+
+          ### 檔案說明
+          - `__INSTALLER__`：**Windows 安裝檔（推薦）**
+          - `framework-16-led-matrix.exe`：Windows x64 MSVC 免安裝可攜版執行檔
+          - `matrix_config.json`：預設設定檔（免安裝版可置於與 `.exe` 相同目錄）
+          '@.Replace('__SHA__', $shortSha).Replace('__INSTALLER__', $installer.Name)
+
+          git tag -f $tag ${{ github.sha }}
+          git push -f origin $tag
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            $oldAssets = gh release view $tag --json assets --jq '.assets[].name'
+            foreach ($asset in $oldAssets) {
+              if ($asset -like 'Framework16LedMatrix-Setup-*.exe' -and $asset -ne $installer.Name) {
+                gh release delete-asset $tag $asset --yes
+              }
+            }
+            gh release upload $tag `
+              $installer.FullName `
+              target/release/framework-16-led-matrix.exe `
+              matrix_config.json `
+              --clobber
+            gh release edit $tag `
+              --title "Nightly Build (main - $shortSha)" `
+              --notes $notes `
+              --prerelease
+          } else {
+            gh release create $tag `
+              $installer.FullName `
+              target/release/framework-16-led-matrix.exe `
+              matrix_config.json `
+              --title "Nightly Build (main - $shortSha)" `
+              --notes $notes `
+              --prerelease
+          }
+
