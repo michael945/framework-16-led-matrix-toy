@@ -1,10 +1,12 @@
 # Framework 16 LED Matrix Controller (Rust for Windows)
 
-[![Build Windows Executable](https://github.com/michael945/framework-16-led-matrix-test/actions/workflows/build-windows.yml/badge.svg)](https://github.com/michael945/framework-16-led-matrix-test/actions/workflows/build-windows.yml)
+**繁體中文** | [English](README.en.md)
 
-專為 **Framework Laptop 16 LED Matrix Input Modules** 打造的原生 **Rust Windows 控制應用程式**，提供雙面板同步控制、音訊頻譜／鏡像波形視覺化、即時硬體效能監控、暗色控制介面與系統匣常駐，並內建針對 Windows 11 **休眠／待機（Modern Standby S0ix）的自動恢復機制**。
+[![Build Windows Executable](https://github.com/michael945/framework-16-led-matrix-toy/actions/workflows/build-windows.yml/badge.svg)](https://github.com/michael945/framework-16-led-matrix-toy/actions/workflows/build-windows.yml)
 
-> 本專案完整移植自原本的 Python 原型（[`led_controller_app.py`](led_controller_app.py)，仍保留於儲存庫中作為對照），編譯為**單一零相依 `.exe` 執行檔**，不需安裝 Python 或任何外部 DLL，並完全相容既有的 [`matrix_config.json`](matrix_config.json) 設定檔。
+專為 **Framework Laptop 16 LED Matrix Input Modules** 打造的原生 **Rust Windows 控制應用程式**，提供雙面板同步控制、音訊頻譜／鏡像波形視覺化、即時硬體效能監控、暗色控制介面與低耗能系統匣常駐，並內建針對 Windows 11 **休眠／待機（Modern Standby S0ix）的自動恢復機制**。
+
+> 本專案完整移植自原本的 Python 原型（[`led_controller_app.py`](led_controller_app.py)，仍保留於儲存庫中作為對照），編譯為**單一零相依 `.exe` 執行檔**，內嵌應用程式圖示與 Windows 版本資訊，不需安裝 Python 或任何外部 DLL，並完全相容既有的 [`matrix_config.json`](matrix_config.json) 設定檔。
 
 ---
 
@@ -14,7 +16,7 @@
 - [顯示模式一覽](#顯示模式一覽)
 - [休眠與待機自動恢復機制](#休眠與待機自動恢復機制)
 - [系統架構與檔案結構](#系統架構與檔案結構)
-- [快速開始（下載或自行建置）](#快速開始下載或自行建置)
+- [快速開始（安裝、下載或自行建置）](#快速開始安裝下載或自行建置)
 - [設定檔說明 (`matrix_config.json`)](#設定檔說明-matrix_configjson)
 - [設定 Windows 開機自動啟動](#設定-windows-開機自動啟動)
 
@@ -23,17 +25,22 @@
 ## 功能亮點
 
 - **單一原生執行檔（Zero Runtime Dependencies）**：
-  - 使用 Rust + `eframe`/`egui` + `tray-icon` 編譯為單一 Windows `.exe`，僅相依 Windows 內建系統 DLL，Release 版本無黑色終端機視窗。
+  - 使用 Rust + `eframe`/`egui` 0.37 + `tray-icon` 編譯為單一 Windows `.exe`，僅相依 Windows 內建系統 DLL；透過 `build.rs` 內嵌 [`assets/app.ico`](assets/app.ico) 與產品版本資訊，Release 版本無黑色終端機視窗。
 - **雙面板獨立控制與即時模擬器**：
   - 自動偵測 Framework LED Matrix（USB VID `0x32AC` / PID `0x0020`），支援左右面板 COM 埠記憶、一鍵左右交換、單面板定位與 `L`/`R` 閃爍校正測試。
+  - **一鍵左右交換**僅交換實體左右面板的 COM 埠對應並寫回設定檔，**不會**反轉預覽視窗的左右排列，方便直覺校正。
   - 未偵測到實體硬體時自動切換為雙 9×34 即時模擬器模式，支援「暫停面板預覽」以降低背景繪圖資源佔用。
 - **Windows 原生 WASAPI Loopback 音訊擷取**：
   - 直接呼叫 Windows Core Audio API（不需 PortAudio／PyAudio），支援 `F32`/`I16`/`I32` 混音格式、立體聲左右聲道分離、Noise Gate 與自動增益控制（AGC）。
   - 透過 `IMMNotificationClient` 自動追蹤預設播放裝置切換（如插入耳機或切換藍牙喇叭），無須手動重新掃描。
 - **低耗能原生硬體監控**：
   - 直接呼叫 `GetSystemTimes`、`GlobalMemoryStatusEx` 與 Windows PDH 英文計數器（`PdhAddEnglishCounterW`）即時取得 CPU、GPU（自動取所有 3D 引擎最大值，支援 iGPU 與 RX 7700S dGPU）、RAM 與磁碟使用率，**完全移除每 1.5 秒啟動 PowerShell 的效能開銷**。
-- **系統匣常駐**：
-  - 最小化主視窗時自動收至 Windows 系統匣；可從系統匣快速切換模式、調整亮度、重新掃描硬體／音訊裝置與交換左右面板。
+- **單一執行個體協調與優雅關閉（IPC）**：
+  - 透過 Windows 具名 Mutex 與 Event 確保同一時間只有一個執行個體控制 COM 埠；重複啟動時會自動將既有視窗帶至前景。
+  - 支援 `--quit`／`--exit` 觸發優雅關閉（清空雙面板 LED、釋放 COM 埠、移除系統匣圖示），供安裝／升級與解除安裝程式使用。
+- **低 CPU 系統匣常駐**：
+  - 最小化主視窗時自動收至 Windows 系統匣；基於 `eframe`/`egui` 0.37 修正隱藏至系統匣時的高 CPU 佔用問題，並在結束時正確移除系統匣圖示。
+  - 可從系統匣快速顯示控制面板、切換模式、調整亮度、重新掃描硬體／音訊裝置與交換左右面板。
 
 ---
 
@@ -74,38 +81,46 @@ flowchart LR
 
 ```text
 .
-├── Cargo.toml                         # Rust 專案與 Windows API 相依定義
-├── matrix_config.json                 # 設定檔（與 Python 版本 100% 相容）
-├── led_controller_app.py              # 原始 Python 實作（保留對照）
-├── .github/workflows/build-windows.yml # GitHub Actions 自動建置 Windows MSVC .exe
+├── Cargo.toml                            # Rust 專案與 Windows API 相依定義
+├── build.rs                              # 內嵌 Windows 圖示與執行檔版本資訊
+├── matrix_config.json                    # 預設設定檔（與 Python 版本 100% 相容）
+├── led_controller_app.py                 # 原始 Python 實作（保留對照）
+├── assets/
+│   └── app.ico                           # 應用程式與安裝檔圖示
+├── installer/
+│   ├── framework-16-led-matrix.iss       # Inno Setup 6 安裝與完整移除腳本
+│   └── build-installer.ps1               # 一鍵編譯 Release 並打包安裝檔
+├── .github/workflows/build-windows.yml   # GitHub Actions 自動測試、建置與 v* Release 發佈
 └── src/
-    ├── main.rs                        # 程式進入點、參數解析與元件組裝
-    ├── config.rs                      # AppConfig 與 matrix_config.json 序列化
-    ├── protocol.rs                    # 9x34 306-bit 封裝、0x00/0x06 指令與字元點陣
-    ├── controller.rs                  # 序列埠控制、左右對應、閃爍測試與休眠釋放
-    ├── power.rs                       # Windows 電源事件 (Modern Standby) 與 COM 熱插拔監聽
-    ├── audio.rs                       # Windows 原生 WASAPI Loopback 與預設裝置追蹤
-    ├── sysmon.rs                      # 原生 CPU/RAM/GPU/Disk 效能監控 (PDH)
-    ├── engine.rs                      # 動畫與 DSP 引擎 (FFT/AGC) 及自動恢復協調器
-    ├── gui.rs                         # 3 欄式暗色 egui 控制面板與即時模擬器
-    └── tray.rs                        # Windows 系統匣圖示、選單與事件橋接
+    ├── main.rs                           # 程式進入點、參數解析與元件組裝
+    ├── config.rs                         # AppConfig 與 matrix_config.json 序列化／路徑解析
+    ├── instance.rs                       # 單一執行個體鎖定、喚起視窗與 --quit 優雅關閉 IPC
+    ├── protocol.rs                       # 9x34 306-bit 封裝、0x00/0x06 指令與字元點陣
+    ├── controller.rs                     # 序列埠控制、實體左右對應、閃爍測試與休眠釋放
+    ├── power.rs                          # Windows 電源事件 (Modern Standby) 與 COM 熱插拔監聽
+    ├── audio.rs                          # Windows 原生 WASAPI Loopback 與預設裝置追蹤
+    ├── sysmon.rs                         # 原生 CPU/RAM/GPU/Disk 效能監控 (PDH)
+    ├── engine.rs                         # 動畫與 DSP 引擎 (FFT/AGC) 及自動恢復協調器
+    ├── gui.rs                            # 3 欄式暗色 egui 控制面板與即時模擬器
+    └── tray.rs                           # Windows 系統匣圖示、選單與事件橋接
 ```
 
 ---
 
 ## 快速開始（安裝、下載或自行建置）
 
-### 方式一：使用 Windows 11 安裝檔（推薦）
+### 方式一：使用 Windows 11 / 10 安裝檔（推薦）
 
-1. 前往本儲存庫的 **Releases** 或 **Actions** 分頁，下載 `Framework16LedMatrix-Setup-<version>-x64.exe`（Actions Artifact：`framework-16-led-matrix-installer-x64`）。
-2. 執行安裝檔並依精靈指示安裝：
+1. 前往本儲存庫的 **Releases** 或 **Actions** 分頁，下載 `Framework16LedMatrix-Setup-<version>-x64.exe`（Actions Artifact：`framework-16-led-matrix-installer-x64`；若需免安裝可攜版，請下載 `framework-16-led-matrix-windows-x64`）。
+2. 執行安裝檔並依精靈指示安裝（支援 Windows 10 2004 / Build 19041 以上與 Windows 11 x64）：
    - 支援「為所有使用者安裝（Program Files）」或「僅為目前使用者安裝」。
-   - 可勾選「開機時自動在系統匣啟動」（自動建立 `HKCU\...\Run` 項目並帶入 `--minimized`）。
+   - 可勾選「Start automatically minimized in the system tray when Windows starts」（自動建立 `HKCU\...\Run` 項目並帶入 `--minimized`）。
+   - **升級安裝**時會先透過 `--quit` 通知運作中的執行個體優雅關閉，再覆蓋檔案。
 3. **完整移除（含自動關閉與 Registry 清理）**：
-   - 前往 Windows 11 **設定 → 應用程式 → 已安裝的應用程式**，點選 **Framework 16 LED Matrix Controller → 解除安裝**。
-   - 移除程式會先以 `--quit` 通知運作中（包含隱藏於系統匣）的程式**優雅關閉**（清空雙面板 LED、釋放 COM 埠、移除系統匣圖示；若無回應則自動強制結束），接著完整刪除安裝目錄、開始功能表與桌面捷徑、`%APPDATA%\Framework 16 LED Matrix Controller` 設定與快取，以及所有相關 Registry 項目（`Uninstall`、`Run`、`StartupApproved\Run`、`App Paths`、`MuiCache`）。
+   - 前往 Windows **設定 → 應用程式 → 已安裝的應用程式**，點選 **Framework 16 LED Matrix Controller → 解除安裝**。
+   - 移除程式會先以 `--quit` 通知運作中（包含隱藏於系統匣）的程式**優雅關閉**（清空雙面板 LED、釋放 COM 埠、移除系統匣圖示；若無回應則自動強制結束），接著完整刪除安裝目錄、開始功能表與桌面捷徑、`%APPDATA%\Framework 16 LED Matrix Controller`、`%LOCALAPPDATA%\Framework 16 LED Matrix Controller`、舊版啟動資料夾捷徑，以及所有相關 Registry 項目（`Uninstall`、`Run`、`StartupApproved\Run`、`App Paths`、`MuiCache`）。
 
-### 方式二：在 Windows 11 上自行建置執行檔與安裝檔
+### 方式二：在 Windows 上自行建置執行檔與安裝檔
 
 環境需求：[Rust Toolchain](https://rustup.rs/)（`x86_64-pc-windows-msvc`）與 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`winget install JRSoftware.InnoSetup`）
 
@@ -116,12 +131,14 @@ cargo test
 # 僅編譯 Release 單一執行檔（無黑色終端機視窗）
 cargo build --release
 
-# 一鍵編譯 Release 並打包成 Windows 11 安裝檔
+# 一鍵編譯 Release 並打包成 Windows 安裝檔
 .\installer\build-installer.ps1
 ```
 
 - 執行檔輸出路徑：`target\release\framework-16-led-matrix.exe`
 - 安裝檔輸出路徑：`target\installer\Framework16LedMatrix-Setup-<version>-x64.exe`
+
+> 推送符合 `v*` 格式的 Git tag 時，GitHub Actions 會自動執行單元測試、建置 Windows Release `.exe` 與 Inno Setup 安裝檔，並發佈至 GitHub Release。
 
 ### 命令列參數
 
@@ -136,6 +153,8 @@ cargo build --release
 
 # 優雅關閉正在運作中的執行個體（清空 LED、關閉 COM 埠、移除系統匣圖示）
 .\framework-16-led-matrix.exe --quit
+# 或
+.\framework-16-led-matrix.exe --exit
 
 # 除錯模式檢視詳細日誌
 $env:RUST_LOG="info"
@@ -154,8 +173,11 @@ cargo build --target x86_64-pc-windows-gnu --release
 
 ## 設定檔說明 (`matrix_config.json`)
 
-- **Windows 安裝版**：自動儲存於 `%APPDATA%\Framework 16 LED Matrix Controller\matrix_config.json`（解除安裝時會一併完整清除）。
-- **可攜版／開發模式**：若當前工作目錄或 `.exe` 同目錄已存在可寫入的 `matrix_config.json`，則優先讀寫該檔案。
+程式會依以下順序自動決定設定檔路徑：
+
+1. **可攜版／開發模式**：若當前工作目錄（cwd）或 `.exe` 同目錄已存在可寫入的 `matrix_config.json`，優先讀寫該檔案。
+2. **Windows 安裝版**：自動儲存於 `%APPDATA%\Framework 16 LED Matrix Controller\matrix_config.json`（解除安裝時會一併完整清除）。
+3. **其他後備位置**：退回 `.exe` 同目錄或當前工作目錄。
 
 ```json
 {
