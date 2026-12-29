@@ -56,7 +56,6 @@ struct SerialState {
     right: Option<OpenPort>,
     left_label: Option<String>,
     right_label: Option<String>,
-    swapped: bool,
     expected_hardware_count: usize,
     recovery_note: Option<String>,
 }
@@ -85,7 +84,6 @@ impl LedMatrixController {
                 right: None,
                 left_label: None,
                 right_label: None,
-                swapped: false,
                 expected_hardware_count: 0,
                 recovery_note: None,
             }),
@@ -308,12 +306,10 @@ impl LedMatrixController {
         let st = &mut *guard;
         std::mem::swap(&mut st.left, &mut st.right);
         std::mem::swap(&mut st.left_label, &mut st.right_label);
-        st.swapped = !st.swapped;
         log::info!(
-            "Swapped panel mapping -> Left: {:?}, Right: {:?} (swapped={})",
+            "Swapped physical panel mapping -> Left: {:?}, Right: {:?}",
             st.left_label,
-            st.right_label,
-            st.swapped
+            st.right_label
         );
         self.persist_ports(st.left_label.clone(), st.right_label.clone());
     }
@@ -354,7 +350,6 @@ impl LedMatrixController {
         }
         {
             let mut st = self.state.lock().expect("serial state lock poisoned");
-            st.swapped = false;
             let mut opened = Vec::new();
             if let Some(p) = st.left.take() {
                 opened.push(p);
@@ -442,10 +437,8 @@ impl LedMatrixController {
         }
 
         let mut disconnected = false;
-        let swapped;
         {
             let mut st = self.state.lock().expect("serial state lock poisoned");
-            swapped = st.swapped;
 
             if let Some(ref mut p) = st.left {
                 let pkt = build_draw_bw_packet(left_grid);
@@ -466,13 +459,8 @@ impl LedMatrixController {
         }
 
         if let Ok(mut preview) = self.preview.lock() {
-            if swapped {
-                preview.left_grid = *right_grid;
-                preview.right_grid = *left_grid;
-            } else {
-                preview.left_grid = *left_grid;
-                preview.right_grid = *right_grid;
-            }
+            preview.left_grid = *left_grid;
+            preview.right_grid = *right_grid;
         }
 
         if disconnected {
@@ -563,3 +551,190 @@ impl LedMatrixController {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serialport::{ClearBuffer, DataBits, FlowControl, Parity, StopBits};
+    use std::io::{self, Read};
+
+    #[derive(Clone)]
+    struct MockSerialPort {
+        written: Arc<Mutex<Vec<Vec<u8>>>>,
+    }
+
+    impl MockSerialPort {
+        fn new() -> (Self, Arc<Mutex<Vec<Vec<u8>>>>) {
+            let written = Arc::new(Mutex::new(Vec::new()));
+            (
+                Self {
+                    written: Arc::clone(&written),
+                },
+                written,
+            )
+        }
+    }
+
+    impl Read for MockSerialPort {
+        fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
+            Ok(0)
+        }
+    }
+
+    impl Write for MockSerialPort {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.written.lock().unwrap().push(buf.to_vec());
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl SerialPort for MockSerialPort {
+        fn name(&self) -> Option<String> {
+            None
+        }
+        fn baud_rate(&self) -> serialport::Result<u32> {
+            Ok(SERIAL_BAUD_RATE)
+        }
+        fn data_bits(&self) -> serialport::Result<DataBits> {
+            Ok(DataBits::Eight)
+        }
+        fn flow_control(&self) -> serialport::Result<FlowControl> {
+            Ok(FlowControl::None)
+        }
+        fn parity(&self) -> serialport::Result<Parity> {
+            Ok(Parity::None)
+        }
+        fn stop_bits(&self) -> serialport::Result<StopBits> {
+            Ok(StopBits::One)
+        }
+        fn timeout(&self) -> Duration {
+            Duration::from_millis(500)
+        }
+        fn set_baud_rate(&mut self, _baud_rate: u32) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn set_data_bits(&mut self, _data_bits: DataBits) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn set_flow_control(&mut self, _flow_control: FlowControl) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn set_parity(&mut self, _parity: Parity) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn set_stop_bits(&mut self, _stop_bits: StopBits) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn set_timeout(&mut self, _timeout: Duration) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn write_request_to_send(&mut self, _level: bool) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn write_data_terminal_ready(&mut self, _level: bool) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn read_clear_to_send(&mut self) -> serialport::Result<bool> {
+            Ok(false)
+        }
+        fn read_data_set_ready(&mut self) -> serialport::Result<bool> {
+            Ok(false)
+        }
+        fn read_ring_indicator(&mut self) -> serialport::Result<bool> {
+            Ok(false)
+        }
+        fn read_carrier_detect(&mut self) -> serialport::Result<bool> {
+            Ok(false)
+        }
+        fn bytes_to_read(&self) -> serialport::Result<u32> {
+            Ok(0)
+        }
+        fn bytes_to_write(&self) -> serialport::Result<u32> {
+            Ok(0)
+        }
+        fn clear(&self, _buffer_to_clear: ClearBuffer) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn try_clone(&self) -> serialport::Result<Box<dyn SerialPort>> {
+            Ok(Box::new(self.clone()))
+        }
+        fn set_break(&self) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn clear_break(&self) -> serialport::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn swap_ports_swaps_physical_panels_without_swapping_preview() {
+        let cfg = Arc::new(Mutex::new(AppConfig::default()));
+        let cfg_path = std::env::temp_dir().join("fw16_swap_test_config.json");
+        let _ = std::fs::remove_file(&cfg_path);
+
+        let controller = LedMatrixController::new(Arc::clone(&cfg), cfg_path.clone());
+        let (port_a, writes_a) = MockSerialPort::new();
+        let (port_b, writes_b) = MockSerialPort::new();
+
+        {
+            let mut st = controller.state.lock().unwrap();
+            controller.apply_mappings_locked(
+                &mut st,
+                vec![
+                    OpenPort {
+                        name: "COM3".to_string(),
+                        port: Box::new(port_a),
+                    },
+                    OpenPort {
+                        name: "COM4".to_string(),
+                        port: Box::new(port_b),
+                    },
+                ],
+            );
+        }
+
+        let mut left_grid = EMPTY_GRID;
+        left_grid[0][0] = true;
+        let mut right_grid = EMPTY_GRID;
+        right_grid[8][33] = true;
+
+        let expected_left_pkt = build_draw_bw_packet(&left_grid);
+        let expected_right_pkt = build_draw_bw_packet(&right_grid);
+
+        // Before swap: COM3 = Left, COM4 = Right
+        controller.draw_dual_frame(&left_grid, &right_grid);
+        assert_eq!(writes_a.lock().unwrap().as_slice(), &[expected_left_pkt.clone()]);
+        assert_eq!(writes_b.lock().unwrap().as_slice(), &[expected_right_pkt.clone()]);
+
+        let preview_before = controller.preview_snapshot();
+        assert_eq!(preview_before.left_grid, left_grid);
+        assert_eq!(preview_before.right_grid, right_grid);
+
+        // Swap Left/Right physical panels
+        controller.swap_ports();
+
+        let snap = controller.snapshot();
+        assert_eq!(snap.left_port.as_deref(), Some("COM4"));
+        assert_eq!(snap.right_port.as_deref(), Some("COM3"));
+
+        writes_a.lock().unwrap().clear();
+        writes_b.lock().unwrap().clear();
+
+        // After swap: COM4 receives left_grid, COM3 receives right_grid
+        controller.draw_dual_frame(&left_grid, &right_grid);
+        assert_eq!(writes_b.lock().unwrap().as_slice(), &[expected_left_pkt]);
+        assert_eq!(writes_a.lock().unwrap().as_slice(), &[expected_right_pkt]);
+
+        // Preview remains unchanged (Left preview = left_grid, Right preview = right_grid)
+        let preview_after = controller.preview_snapshot();
+        assert_eq!(preview_after.left_grid, left_grid);
+        assert_eq!(preview_after.right_grid, right_grid);
+
+        let _ = std::fs::remove_file(&cfg_path);
+    }
+}
+

@@ -995,7 +995,6 @@ class MockMatrixWindow:
         self.last_polled_density = None
         self.last_polled_conn_count = None
         self.last_polled_port_mapping = None
-        self.last_polled_swapped = None
         
         # Start polling and drawing loops
         self.poll_state()
@@ -1344,13 +1343,10 @@ class MockMatrixWindow:
 
             current_conn_count = len(self.controller.serial_connections)
             current_port_mapping = (self.controller.port_mapping.get("Left"), self.controller.port_mapping.get("Right"))
-            current_swapped = self.controller.swapped
             if (current_conn_count != self.last_polled_conn_count or
-                current_port_mapping != self.last_polled_port_mapping or
-                current_swapped != self.last_polled_swapped):
+                current_port_mapping != self.last_polled_port_mapping):
                 self.last_polled_conn_count = current_conn_count
                 self.last_polled_port_mapping = current_port_mapping
-                self.last_polled_swapped = current_swapped
                 self.update_status_display()
             
             # 5. If System Status mode, update dashboard values in real-time
@@ -1463,7 +1459,6 @@ class LEDMatrixController:
         self.left_serial = None
         self.right_serial = None
         self.port_mapping = {"Left": None, "Right": None}
-        self.swapped = False  # Track whether Left/Right panels are swapped
         self.flash_side = None  # Side currently undergoing flash test ('Left' or 'Right')
 
     def find_devices(self):
@@ -1595,9 +1590,8 @@ class LEDMatrixController:
         with self.lock:
             self.left_serial, self.right_serial = self.right_serial, self.left_serial
             self.port_mapping["Left"], self.port_mapping["Right"] = self.port_mapping["Right"], self.port_mapping["Left"]
-            self.swapped = not self.swapped  # Toggle swapped state flag
             
-            print(f"Swapped panel mapping -> Left: {self.port_mapping['Left']}, Right: {self.port_mapping['Right']} (swapped={self.swapped})")
+            print(f"Swapped physical panel mapping -> Left: {self.port_mapping['Left']}, Right: {self.port_mapping['Right']}")
             
             save_config({
                 "left_port": self.port_mapping["Left"],
@@ -1641,7 +1635,6 @@ class LEDMatrixController:
         """Reset serial port mappings to defaults and automatically re-apply"""
         with self.lock:
             self.port_mapping = {"Left": None, "Right": None}
-            self.swapped = False
             
             # Try to delete/clear saved port config in the config file
             try:
@@ -1796,11 +1789,7 @@ class LEDMatrixController:
         # 3. Update matrix emulator
         if self.mock_window:
             try:
-                # Use swapped flag to sync and swap emulator canvas rendering
-                if self.swapped:
-                    self.mock_window.update_dual_grid(right_grid, left_grid)
-                else:
-                    self.mock_window.update_dual_grid(left_grid, right_grid)
+                self.mock_window.update_dual_grid(left_grid, right_grid)
             except Exception as e:
                 self.mock_window = None
 
